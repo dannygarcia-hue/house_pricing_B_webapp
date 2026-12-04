@@ -18,7 +18,8 @@ ruff==0.17.6
 
 # --- Gráficos ---
 #
-# Todavía ninguno fijado. `altair` 6.3.0 llega con streamlit y es lo que usan
-# `st.bar_chart` y compañía; alcanza para empezar. Si el dashboard necesita algo que
-# altair no dé bien (mapas, interacciones cruzadas), se evalúa `plotly` y se fija aquí
-# en el mismo paso en que se instale.
+# Plotly, elegido para el dashboard sobre `altair` (que ya llega con streamlit) porque
+# el dashboard necesita paneles compartiendo eje, barras de esquina redondeada y una
+# capa de hover configurable por traza. `altair` 6.3.0 sigue instalado como
+# dependencia de streamlit, pero esta aplicación no lo importa.
+plotly==7.2.0

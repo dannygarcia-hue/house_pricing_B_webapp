@@ -17,6 +17,9 @@ import pytest
 def datos_minimos() -> pd.DataFrame:
     """Tres viviendas con un caso de cada tipo de nulo.
 
+    Lleva las `COLUMNAS_NECESARIAS` del dashboard, porque `leer_entrenamiento` las
+    exige: sin ellas no se puede dibujar ni un KPI.
+
     Returns:
         Un DataFrame con las columnas justas para ejercitar `webapp.datos`.
     """
@@ -25,6 +28,10 @@ def datos_minimos() -> pd.DataFrame:
             "Id": [1, 524, 3],
             "Neighborhood": ["CollgCr", "Edwards", "NAmes"],
             "YrSold": [2008, 2007, 2010],
+            "MoSold": [2, 10, 9],
+            # La 524 es una de las dos atípicas reales: enorme y vendida barata.
+            "GrLivArea": [1710, 4676, 1786],
+            "OverallQual": [7, 10, 7],
             # Nulo que significa ausencia: no tiene piscina.
             "PoolQC": [None, None, "Ex"],
             # Nulo que significa ausencia: no tiene sótano, 0 pies cuadrados.

@@ -102,3 +102,91 @@ GRUPOS_DE_NEGOCIO: dict[str, tuple[str, ...]] = {
     "Extras": ("GarageCars", "GarageArea", "Fireplaces", "PoolArea", "Fence", "MiscFeature"),
     "Venta": ("YrSold", "MoSold", "SaleType", "SaleCondition"),
 }
+
+#: Barrio de Ames en el que está la vivienda.
+BARRIO = "Neighborhood"
+
+#: Área habitable sobre el nivel del suelo, en pies cuadrados. No incluye el sótano.
+#: Es la base del KPI de precio por pie cuadrado y la segunda variable más importante
+#: del modelo, después de la calidad general.
+AREA_HABITABLE = "GrLivArea"
+
+#: Calidad general de materiales y acabados, de 1 a 10. La variable más correlacionada
+#: con el precio (0.79).
+CALIDAD = "OverallQual"
+
+#: Año y mes en que se cerró la venta.
+ANIO_VENTA = "YrSold"
+MES_VENTA = "MoSold"
+
+#: Columnas sin las que el dashboard no se puede dibujar. `leer_entrenamiento` las
+#: valida al cargar para que un CSV equivocado produzca un mensaje accionable en la
+#: vista, y no un `KeyError` en las entrañas de una gráfica.
+COLUMNAS_NECESARIAS = (ID, OBJETIVO, AREA_HABITABLE, CALIDAD, BARRIO, ANIO_VENTA, MES_VENTA)
+
+#: Columnas que el CSV guarda como números pero que **no son magnitudes**: son códigos.
+#: Se excluyen del gráfico de correlaciones porque correlacionar un código arbitrario
+#: con el precio produce una cifra que parece un hallazgo y no significa nada.
+#:
+#: - `MSSubClass` es un código de tipo de vivienda (20, 30, 60...), no una cantidad.
+#: - `MoSold` es el mes, una magnitud cíclica: diciembre (12) no está «once más lejos»
+#:   de enero (1), está al lado.
+NO_SON_MAGNITUDES = ("MSSubClass", MES_VENTA)
+
+#: Nombre legible de cada columna numérica, para que el negocio no lea `TotRmsAbvGrd`
+#: en el eje de un gráfico. Cubre todas las numéricas del dataset: así el gráfico de
+#: correlaciones nunca cae en el nombre crudo, sea cual sea el orden que salga.
+ETIQUETAS: dict[str, str] = {
+    OBJETIVO: "Precio de venta",
+    AREA_HABITABLE: "Área habitable",
+    CALIDAD: "Calidad general",
+    BARRIO: "Barrio",
+    ANIO_VENTA: "Año de venta",
+    MES_VENTA: "Mes de venta",
+    "MSSubClass": "Código de tipo de vivienda",
+    "LotFrontage": "Frente del lote",
+    "LotArea": "Superficie del lote",
+    "OverallCond": "Estado general",
+    "YearBuilt": "Año de construcción",
+    "YearRemodAdd": "Año de remodelación",
+    "MasVnrArea": "Área de revestimiento",
+    "BsmtFinSF1": "Sótano terminado (área 1)",
+    "BsmtFinSF2": "Sótano terminado (área 2)",
+    "BsmtUnfSF": "Sótano sin terminar",
+    "TotalBsmtSF": "Área total del sótano",
+    "1stFlrSF": "Área de la planta baja",
+    "2ndFlrSF": "Área del segundo piso",
+    "LowQualFinSF": "Área de acabado bajo",
+    "BsmtFullBath": "Baños completos en sótano",
+    "BsmtHalfBath": "Medios baños en sótano",
+    "FullBath": "Baños completos",
+    "HalfBath": "Medios baños",
+    "BedroomAbvGr": "Dormitorios",
+    "KitchenAbvGr": "Cocinas",
+    "TotRmsAbvGrd": "Habitaciones (sin baños)",
+    "Fireplaces": "Chimeneas",
+    ANIO_GARAJE: "Año del garaje",
+    "GarageCars": "Plazas de garaje",
+    "GarageArea": "Área del garaje",
+    "WoodDeckSF": "Área de terraza de madera",
+    "OpenPorchSF": "Área de porche abierto",
+    "EnclosedPorch": "Área de porche cerrado",
+    "3SsnPorch": "Área de porche de 3 estaciones",
+    "ScreenPorch": "Área de porche con mosquitero",
+    "PoolArea": "Área de piscina",
+    "MiscVal": "Valor de extras",
+}
+
+
+def etiqueta(columna: str) -> str:
+    """Devuelve el nombre legible de una columna, o el nombre crudo si no está mapeado.
+
+    Args:
+        columna: Nombre de la columna tal como viene en el CSV.
+
+    Returns:
+        La etiqueta de `ETIQUETAS`, o `columna` tal cual si no aparece ahí. Se prefiere
+        devolver el nombre crudo antes que fallar: un gráfico con una etiqueta fea es
+        mejor que un dashboard caído.
+    """
+    return ETIQUETAS.get(columna, columna)

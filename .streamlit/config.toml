@@ -1,8 +1,40 @@
 # Configuracion de Streamlit versionada. Lo que lleve credenciales va en
 # .streamlit/secrets.toml, que esta en .gitignore.
 
+# --- Tema claro -------------------------------------------------------------------
+#
+# `base` NO se fija a "light": si se fijara, el selector de tema de Streamlit dejaria
+# de tener efecto y la aplicacion se veria siempre clara. Sin fijarlo, Streamlit sigue
+# la preferencia del navegador y respeta lo que el usuario elija en el menu.
+#
+# Los dos colores de la Universidad Galileo se extrajeron contando los pixeles de su
+# logotipo. `primaryColor` es el que Streamlit usa en botones, controles deslizantes,
+# interruptores, etiquetas del selector y demas acentos.
+#
+# Advertencia de contraste: el dorado da 3.19:1 sobre blanco. Alcanza para una marca
+# grafica (el minimo es 3:1) pero NO para texto (hacen falta 4.5:1). Por eso el menu
+# lateral no pinta la opcion activa con dorado solido y texto blanco encima, sino con
+# un relleno dorado tenue y el texto en la tinta normal (ver webapp/menu.py).
 [theme]
-base = "light"
+primaryColor = "#a78d57"
+backgroundColor = "#ffffff"
+textColor = "#171819"
+
+# --- Tema oscuro ------------------------------------------------------------------
+#
+# NO es el tema claro invertido: cada valor se eligio contra el fondo oscuro y se
+# midio contra el. El dorado es el mismo porque funciona en los dos fondos (3.19:1
+# sobre blanco, 5.93:1 sobre este), asi que la identidad de marca no cambia al cambiar
+# de tema.
+#
+# `backgroundColor` tiene que coincidir con `PALETA_OSCURA.superficie` de
+# webapp/graficos.py: es el fondo que las figuras pintan para fundirse con la pagina.
+# Si se cambia uno, hay que cambiar el otro.
+[theme.dark]
+primaryColor = "#a78d57"
+backgroundColor = "#0e1117"
+secondaryBackgroundColor = "#1c1f26"
+textColor = "#fafafa"
 
 [browser]
 gatherUsageStats = false
