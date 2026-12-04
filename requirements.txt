@@ -1,0 +1,24 @@
+# Dependencias de house_pricing_B_webapp
+#
+# Versiones fijadas a las instaladas y verificadas. Igual que en los otros dos
+# repositorios del proyecto, este archivo es la fuente de verdad: toda librería que
+# entre al entorno se agrega aquí en el mismo paso, con versión fijada.
+#
+# Esta webapp NO depende del paquete `house_pricing` ni de `mlflow`. Lee un CSV y, en
+# la fase de predicciones, hablará con el API por HTTP. Mantenerlo así es lo que
+# permite desplegarla por separado.
+
+# --- Interfaz ---
+streamlit==1.68.0
+pandas==3.1.2            # llega con streamlit, pero se importa directamente en datos.py
+
+# --- Calidad de código ---
+pytest==9.2.0
+ruff==0.17.6
+
+# --- Gráficos ---
+#
+# Todavía ninguno fijado. `altair` 6.3.0 llega con streamlit y es lo que usan
+# `st.bar_chart` y compañía; alcanza para empezar. Si el dashboard necesita algo que
+# altair no dé bien (mapas, interacciones cruzadas), se evalúa `plotly` y se fija aquí
+# en el mismo paso en que se instale.

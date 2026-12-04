@@ -1,0 +1,12 @@
+# Configuracion de Streamlit versionada. Lo que lleve credenciales va en
+# .streamlit/secrets.toml, que esta en .gitignore.
+
+[theme]
+base = "light"
+
+[browser]
+gatherUsageStats = false
+
+[server]
+# La app no recibe archivos subidos por ahora; cuando los reciba, revisar esta cota.
+maxUploadSize = 5

@@ -1,0 +1,26 @@
+# Entorno y secretos
+.env
+.venv/
+venv/
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+
+# Datos: esta webapp NO versiona datos. El CSV de entrenamiento se descarga de Kaggle
+# y vive en el repositorio de modelado; aqui solo se apunta a el con RUTA_CSV_ENTRENAMIENTO.
+data/
+*.csv
+*.xlsx
+
+# Secretos de Streamlit (credenciales de despliegue, nunca al repositorio)
+.streamlit/secrets.toml
+
+# Editor y sistema operativo
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

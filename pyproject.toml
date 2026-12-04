@@ -1,0 +1,28 @@
+[tool.ruff]
+line-length = 99
+src = [".", "webapp"]
+include = [
+    "pyproject.toml",
+    "app.py",
+    "webapp/**/*.py",
+    "tests/**/*.py",
+]
+
+[tool.ruff.lint]
+extend-select = [
+    "I",    # orden de importaciones
+    "B",    # flake8-bugbear
+    "BLE",  # except demasiado amplios
+    "UP",   # modismos de Python moderno
+    "RUF",  # reglas propias de ruff, incluye noqa sin usar
+]
+
+[tool.ruff.format]
+quote-style = "double"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
+# La raiz del repositorio en sys.path: las pruebas importan `webapp` y este
+# proyecto no se instala como paquete, se ejecuta con `streamlit run app.py`.
+pythonpath = ["."]
