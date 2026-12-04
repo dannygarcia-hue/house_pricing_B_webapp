@@ -7,7 +7,7 @@ hecha con Streamlit. Es la tercera pieza del proyecto `house_pricing`:
 |---|---|
 | `house_pricing` | Modelado: notebooks, paquete, MLflow, el modelo registrado |
 | `house_pricing_api` | FastAPI que sirve el modelo en línea |
-| **`house_pricing_B_webapp`** | **Esta webapp: el dashboard y el formulario de predicción** |
+| **`house_pricing_B_webapp`** | **Esta webapp: el dashboard y las predicciones** |
 
 ---
 
@@ -16,7 +16,7 @@ hecha con Streamlit. Es la tercera pieza del proyecto `house_pricing`:
 | Pestaña | Estado |
 |---|---|
 | **Dashboard** | Construida. 4 indicadores, 4 filtros y 6 gráficas sobre las 1 460 viviendas de entrenamiento. |
-| **Predicción** | Construida, **para una vivienda**. Formulario de 30 variables contra el API. La predicción en lote está pendiente. |
+| **Predicción** | Construida. Una vivienda con formulario, o hasta 10 a la vez en una matriz. |
 | **Usuario** | Marcador. Pendiente de que el proyecto tenga autenticación. |
 
 ---
@@ -99,10 +99,30 @@ y 1299) para ver cuánto arrastran a los promedios.
 
 ## Qué hace la pestaña de predicción
 
-Pide **30 variables** agrupadas en ocho secciones plegables, con listas desplegables
-para lo categórico (`5 · Promedio`, `Attchd · Adosado a la casa`) y deslizadores para
-lo continuo. Al pulsar **Predecir**, una ventana muestra el precio estimado, la fecha y
-hora de la consulta y el identificador con el que el API registra esa predicción.
+Tiene dos modos:
+
+**Una casa.** Pide **30 variables** agrupadas en ocho secciones plegables, con listas
+desplegables para lo categórico (`5 · Promedio`, `Attchd · Adosado a la casa`) y
+deslizadores para lo continuo. Al pulsar **Predecir**, una ventana muestra el precio
+estimado, la fecha y hora de la consulta y el identificador con el que el API registra
+esa predicción.
+
+**Varias casas.** Las mismas 30 variables en forma de matriz: **una columna por
+vivienda y una fila por variable**, que es como se comparan unas casas con otras. Los
+botones **+** y **−** añaden y quitan columnas, hasta 10. Lo continuo se pide con
+casillas numéricas en vez de deslizadores, porque en una columna estrecha un deslizador
+no se puede ajustar; los límites son los mismos.
+
+El resultado llega en una tabla con una fila por casa: precio estimado, fecha y hora, y
+el identificador del lote. Encima dice **cuántas de cuántas** se predijeron y el error
+típico del modelo.
+
+**Si una casa no obtiene precio**, aparece marcada con el motivo y las demás se
+muestran normalmente. El API deja el precio vacío a propósito, para que nadie pueda
+sumar un cero por accidente.
+
+**Si el envío se rechaza**, el aviso dice **qué casa y qué campo** fallaron. La
+validación del API es todo o nada: por una sola casa mal no se predice ninguna.
 
 **Por qué 30 y no 79.** El contrato del API exige las 79 columnas crudas del dataset de
 Ames, pero el modelo usa 30: el pipeline descarta el resto antes de predecir. Las otras

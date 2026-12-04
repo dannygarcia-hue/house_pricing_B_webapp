@@ -576,6 +576,18 @@ VALORES_TIPICOS: dict[str, Any] = {
 #: Cuántas columnas tiene que llevar la petición, según el contrato del API.
 COLUMNAS_DEL_CONTRATO = 79
 
+#: Cuántas viviendas caben en la matriz del modo de varias casas sin que las columnas
+#: queden ilegibles. **Es un tope de pantalla, no del servicio**: el API admite 500
+#: filas por petición, así que nunca se acerca a su límite y no hace falta trocear el
+#: lote.
+#:
+#: Vive aquí y no en la vista porque es un hecho del formulario, y porque un módulo
+#: plano se puede importar desde una prueba; importar la vista ejecutaría su script.
+MAXIMO_DE_CASAS = 10
+
+#: Con cuántas viviendas arranca la matriz.
+CASAS_INICIALES = 3
+
 
 def coherencia(fila: dict[str, Any]) -> dict[str, Any]:
     """Arregla las combinaciones que no pueden existir en una casa de verdad.

@@ -18,6 +18,7 @@ import pytest
 from streamlit.testing.v1 import AppTest
 
 from webapp.configuracion import obtener_configuracion
+from webapp.formulario import MAXIMO_DE_CASAS
 
 RAIZ = Path(__file__).resolve().parent.parent
 VISTAS = RAIZ / "webapp" / "vistas"
@@ -228,3 +229,85 @@ def test_sin_api_no_se_dibuja_el_formulario(monkeypatch: pytest.MonkeyPatch) -> 
     aplicacion = _prediccion_contra(monkeypatch, vivo=False)
     assert not aplicacion.selectbox
     assert not aplicacion.slider
+
+
+# --- La predicción de varias casas --------------------------------------------------
+
+
+def _modo_varias(monkeypatch: pytest.MonkeyPatch) -> AppTest:
+    """Abre la pestaña de predicción y cambia al modo de varias casas.
+
+    Args:
+        monkeypatch: El parcheador de pytest.
+
+    Returns:
+        La vista ya en modo matriz.
+    """
+    aplicacion = _prediccion_contra(monkeypatch, vivo=True)
+    aplicacion.get("segmented_control")[0].set_value("Varias casas").run()
+    return aplicacion
+
+
+def test_la_pestania_arranca_en_una_casa(monkeypatch: pytest.MonkeyPatch) -> None:
+    """El modo por defecto es el sencillo: estimar una vivienda."""
+    aplicacion = _prediccion_contra(monkeypatch, vivo=True)
+    assert [control.value for control in aplicacion.get("segmented_control")] == ["Una casa"]
+
+
+def test_la_matriz_tiene_una_columna_por_casa(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Treinta variables por vivienda: 10 continuas y 20 de lista.
+
+    En la matriz lo continuo se pide con casilla numérica y no con deslizador: en una
+    columna estrecha un deslizador no se puede ajustar.
+    """
+    aplicacion = _modo_varias(monkeypatch)
+    assert not aplicacion.exception, [error.value for error in aplicacion.exception]
+    assert len(aplicacion.number_input) == 10 * 3
+    assert len(aplicacion.selectbox) == 20 * 3
+    assert not aplicacion.slider
+
+
+def test_anadir_y_quitar_casas_cambia_la_matriz(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Los botones están fuera del formulario, así que surten efecto en el momento."""
+    aplicacion = _modo_varias(monkeypatch)
+    aplicacion.button(key="anadir_casa").click().run()
+    assert len(aplicacion.number_input) == 10 * 4
+
+    aplicacion.button(key="quitar_casa").click().run()
+    aplicacion.button(key="quitar_casa").click().run()
+    assert len(aplicacion.number_input) == 10 * 2
+
+
+def test_el_boton_dice_cuantas_casas_va_a_predecir(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """«Predecir 3 casas», y en singular cuando queda una."""
+    aplicacion = _modo_varias(monkeypatch)
+    assert aplicacion.get("form_submit_button")[0].label == "Predecir 3 casas"
+
+    for _ in range(2):
+        aplicacion.button(key="quitar_casa").click().run()
+    assert aplicacion.get("form_submit_button")[0].label == "Predecir 1 casa"
+
+
+def test_no_se_puede_bajar_de_una_casa(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Un lote vacío no tiene sentido, y el botón se deshabilita en vez de fallar."""
+    aplicacion = _modo_varias(monkeypatch)
+    for _ in range(2):
+        aplicacion.button(key="quitar_casa").click().run()
+    assert aplicacion.button(key="quitar_casa").proto.disabled is True
+    assert len(aplicacion.number_input) == 10
+
+
+def test_no_se_puede_pasar_del_maximo_de_pantalla(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """El tope es de pantalla, no del servicio: el API admite 500 por petición."""
+    aplicacion = _modo_varias(monkeypatch)
+    for _ in range(MAXIMO_DE_CASAS):
+        boton = aplicacion.button(key="anadir_casa")
+        if boton.proto.disabled:
+            break
+        boton.click().run()
+    assert len(aplicacion.number_input) == 10 * MAXIMO_DE_CASAS
+    assert aplicacion.button(key="anadir_casa").proto.disabled is True

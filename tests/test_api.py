@@ -217,3 +217,198 @@ def test_el_api_caido_no_lanza_al_comprobarlo(monkeypatch: pytest.MonkeyPatch) -
 
     monkeypatch.setattr(api.requests, "get", explota)
     assert api.esta_disponible(URL) is False
+
+
+# --- Predicción de varias viviendas -------------------------------------------------
+
+
+CUERPO_LOTE = {
+    "uuid": "9a2c7f10-0000-4000-8000-000000000002",
+    "resultados": [
+        {"indice": 0, "Id": None, "SalePrice": 163759.9, "motivo": None},
+        {"indice": 1, "Id": None, "SalePrice": None, "motivo": "no_positiva"},
+        {"indice": 2, "Id": None, "SalePrice": 235390.07, "motivo": None},
+    ],
+    "resumen": {
+        "recibidas": 3,
+        "coherentes": 2,
+        "incoherentes": 1,
+        "motivos": {"no_positiva": 1},
+    },
+    "timestamp": "2026-12-04T06:11:17Z",
+}
+
+
+def test_el_lote_se_lee_entero(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Un resultado por vivienda, en el orden en que se mandaron, más el recuento."""
+    _responder(monkeypatch, _Respuesta(200, CUERPO_LOTE))
+    lote = api.predecir_varias([{}, {}, {}], URL)
+    assert lote.uuid == CUERPO_LOTE["uuid"]
+    assert (lote.recibidas, lote.coherentes, lote.incoherentes) == (3, 2, 1)
+    assert lote.motivos == {"no_positiva": 1}
+    assert [fila.indice for fila in lote.resultados] == [0, 1, 2]
+
+
+def test_el_cuerpo_del_lote_va_envuelto_en_rows(monkeypatch: pytest.MonkeyPatch) -> None:
+    """El contrato pide un objeto con la clave `rows`, no un arreglo pelado."""
+    capturado = _responder(monkeypatch, _Respuesta(200, CUERPO_LOTE))
+    filas = [{"GrLivArea": 1464}, {"GrLivArea": 2000}]
+    api.predecir_varias(filas, URL)
+    assert capturado["url"] == "http://localhost:8000/api/v1/predict_multiple_rows"
+    assert capturado["json"] == {"rows": filas}
+
+
+def test_una_fila_sin_precio_no_se_convierte_en_cero(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Un precio nulo tiene que seguir siendo nulo.
+
+    El API lo deja vacío a propósito para que un cliente descuidado no pueda sumarlo
+    por accidente; rellenarlo con un cero aquí desharía esa precaución.
+    """
+    _responder(monkeypatch, _Respuesta(200, CUERPO_LOTE))
+    fallida = api.predecir_varias([{}, {}, {}], URL).resultados[1]
+    assert fallida.precio is None
+    assert fallida.tiene_precio is False
+
+
+def test_el_motivo_se_explica_en_vez_de_mostrar_su_codigo() -> None:
+    """El negocio no tiene por qué saber qué significa «no_finita»."""
+    fila = api.ResultadoDeFila(indice=0, precio=None, motivo="no_positiva")
+    assert fila.motivo_legible == "el modelo devolvió un precio de cero o negativo"
+
+
+def test_varios_motivos_a_la_vez_se_explican_todos() -> None:
+    """El API los separa por comas cuando falla más de una comprobación."""
+    fila = api.ResultadoDeFila(indice=0, precio=None, motivo="nula, fuera_de_rango")
+    assert "no devolvió ningún valor" in fila.motivo_legible
+    assert "fuera del rango razonable" in fila.motivo_legible
+
+
+def test_un_motivo_desconocido_se_muestra_tal_cual() -> None:
+    """Si el API añade una comprobación nueva, se enseña su código en vez de ocultarla."""
+    fila = api.ResultadoDeFila(indice=0, precio=None, motivo="comprobacion_nueva")
+    assert fila.motivo_legible == "comprobacion_nueva"
+
+
+def test_una_fila_con_precio_no_tiene_motivo() -> None:
+    """Son mutuamente excluyentes, y el texto vacío es lo que la tabla debe mostrar."""
+    fila = api.ResultadoDeFila(indice=0, precio=163759.9, motivo=None)
+    assert fila.tiene_precio is True
+    assert fila.motivo_legible == ""
+
+
+# --- Qué casa y qué campo hicieron fallar el lote -----------------------------------
+
+
+def test_el_rechazo_identifica_la_casa_y_la_columna() -> None:
+    """El API numera las filas desde 0; el usuario cuenta las casas desde 1."""
+    rechazo = api.interpretar_rechazo(
+        "La entrada no cumple el contrato: rows.1.GrLivArea: Field required"
+    )
+    assert rechazo.casa == 2
+    assert rechazo.columna == "GrLivArea"
+    assert rechazo.problema == "Field required"
+
+
+def test_el_rechazo_de_la_primera_casa_es_la_casa_uno() -> None:
+    """El desplazamiento se aplica también en el borde."""
+    assert api.interpretar_rechazo("rows.0.OverallQual: Field required").casa == 1
+
+
+def test_un_rechazo_con_otra_forma_no_se_traga_el_mensaje() -> None:
+    """Vale más enseñar el texto crudo del API que no enseñar nada."""
+    rechazo = api.interpretar_rechazo("algo que no sigue el patrón")
+    assert rechazo.casa is None
+    assert rechazo.columna is None
+    assert rechazo.problema == "algo que no sigue el patrón"
+
+
+def test_el_detalle_del_error_conserva_la_parte_accionable(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """El mensaje del API es genérico; el detalle es el que dice qué falló.
+
+    Quedarse solo con el mensaje perdía la única parte que el usuario puede usar.
+    """
+    _responder(
+        monkeypatch,
+        _Respuesta(
+            422,
+            {
+                "codigo": "entrada_invalida",
+                "mensaje": "La entrada no cumple el contrato",
+                "detalle": "rows.1.GrLivArea: Field required",
+            },
+        ),
+    )
+    with pytest.raises(api.FilaRechazada) as fallo:
+        api.predecir_varias([{}, {}], URL)
+    assert "rows.1.GrLivArea" in str(fallo.value)
+    assert api.interpretar_rechazo(str(fallo.value)).casa == 2
+
+
+def test_el_lote_caido_se_distingue_igual_que_el_de_una(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Las tres formas de fallar valen para los dos endpoints."""
+    _responder(monkeypatch, requests.ConnectionError("conexión rechazada"))
+    with pytest.raises(api.ApiNoDisponible):
+        api.predecir_varias([{}], URL)
+
+
+def test_una_respuesta_de_lote_incompleta_no_pasa_por_buena(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Sin `resultados` no hay lote, por mucho que el código sea 200."""
+    _responder(monkeypatch, _Respuesta(200, {"uuid": "x", "timestamp": "2026-12-04T06:00:00Z"}))
+    with pytest.raises(api.ApiFallo, match="forma esperada"):
+        api.predecir_varias([{}], URL)
+
+
+# --- El error típico del modelo -----------------------------------------------------
+
+
+def _version_servida(monkeypatch: pytest.MonkeyPatch, version: str | None) -> None:
+    """Finge qué versión del modelo informa `/version`.
+
+    Args:
+        monkeypatch: El parcheador de pytest.
+        version: La versión a informar, o `None` para que la consulta falle.
+    """
+
+    def falso_get(url: str, **_: Any) -> Any:
+        if version is None:
+            raise requests.ConnectionError("caído")
+        return _Respuesta(200, {"modelo": {"version": version}})
+
+    monkeypatch.setattr(api.requests, "get", falso_get)
+
+
+def test_el_error_tipico_solo_sale_si_el_modelo_es_el_medido(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """La cifra está copiada del repositorio de modelado y puede quedar obsoleta.
+
+    Mostrar 20 042 USD junto a una estimación de otra versión del modelo sería una
+    afirmación de calidad que nadie ha comprobado, y el negocio la citaría.
+    """
+    _version_servida(monkeypatch, api.VERSION_MEDIDA)
+    assert api.error_tipico_vigente(URL) == api.ERROR_TIPICO_USD
+
+
+def test_con_otra_version_del_modelo_no_se_muestra_el_error(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Si alguien promueve un champion nuevo, la cifra vieja deja de enseñarse sola."""
+    _version_servida(monkeypatch, "7")
+    assert api.error_tipico_vigente(URL) is None
+
+
+def test_si_no_se_sabe_que_version_corre_tampoco_se_muestra(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Ante la duda, no se afirma nada sobre la calidad del modelo."""
+    _version_servida(monkeypatch, None)
+    assert api.version_del_modelo(URL) is None
+    assert api.error_tipico_vigente(URL) is None

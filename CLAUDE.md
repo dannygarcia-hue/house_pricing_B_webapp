@@ -19,7 +19,7 @@ Tiene tres pestañas en un menú lateral:
 | Pestaña | Estado | Qué hace |
 |---|---|---|
 | **Dashboard** | **construido** | 4 KPIs, 4 filtros y 6 gráficas sobre las 1 460 viviendas |
-| **Predicción** | **construida (una vivienda)** | Formulario de 30 variables contra `house_pricing_api`. El lote no está hecho |
+| **Predicción** | **construida** | Una vivienda con formulario, o hasta 10 en matriz, contra `house_pricing_api` |
 | **Usuario** | marcador | Mostrará la información general del usuario |
 
 **Solo el dashboard está en alcance ahora.** Las otras dos existen como marcadores
@@ -117,15 +117,17 @@ O con los atajos: `make instalar`, `make servir`, `make verificar`, `make ayuda`
 porque esta app no necesita `mlflow` ni el paquete del modelado, y mezclarlos ataría el
 despliegue de la webapp al árbol de dependencias de MLflow.
 
-**Verificado el 2026-12-04:** `ruff` limpio, **105 pruebas pasando**, el servidor
+**Verificado el 2026-12-04:** `ruff` limpio, **127 pruebas pasando**, el servidor
 responde `ok` en `/_stcore/health` y el dashboard lee el CSV real: 1 460 viviendas,
 mediana de 163 000 USD, promedio de 180 921 USD, 120.1 USD por pie cuadrado de área
 habitable, 25 barrios y 55 meses de ventas de 2006 a julio de 2010.
 
 Las rutas responden: `/` y `/prediccion` dan HTTP 200 con el menú propio de §5.19.
-La predicción se ejercitó **contra el API real**: la vivienda por defecto del
-formulario da 163 760 USD (la mediana del dataset es 163 000), una de calidad 9 y
-2 500 pies cuadrados en NridgHt da 238 388, y la misma sin garaje baja a 142 290.
+La predicción se ejercitó **contra el API real**, en los dos modos: la vivienda por
+defecto del formulario da 163 760 USD (la mediana del dataset es 163 000), una de
+calidad 9 y 2 500 pies cuadrados en NridgHt da 238 388, y la misma sin garaje baja a
+142 290. Un lote de cuatro devuelve sus cuatro precios con un `uuid` por lote, y un
+lote con un campo mal escrito da un 422 que identifica «Casa 2, GrLivArea».
 
 **Lo que sigue sin verificar:** nada de lo visual **se ha mirado en un navegador**. El
 asistente intentó exportar las gráficas a imagen con `kaleido` para revisarlas y el
@@ -528,6 +530,65 @@ encima** (el mínimo para texto es 4.5:1) y 3.72:1 contra el fondo oscuro, así 
 en los dos temas. Un verde más vivo, como el `#0aac23` que sería el primer impulso,
 deja el texto en 3.03:1 y falla.
 
+### 5.29 La predicción de varias casas es una matriz, no un CSV
+
+El usuario descartó el CSV: las filas se escriben a mano en una matriz con **una
+columna por vivienda y una fila por variable**, que es como se comparan unas casas con
+otras. Botones `+` y `−` para añadir y quitar columnas.
+
+`formulario.MAXIMO_DE_CASAS` vale 10 y es **un tope de pantalla, no del servicio**: el
+API admite 500 filas por petición, así que nunca se acerca a su límite y no hay que
+trocear el lote. La constante vive en `formulario.py` y no en la vista porque es un
+hecho del formulario, y porque un módulo plano se puede importar desde una prueba:
+importar la vista ejecutaría su script de Streamlit.
+
+**En la matriz lo continuo se pide con casilla numérica y no con deslizador.** En una
+columna de hasta diez, un deslizador es imposible de ajustar. Los límites y el paso son
+los mismos, así que no se pierde ninguna validación. Es la aplicación del «si no caben
+por espacio, usa el control más adecuado» que pidió el usuario.
+
+Los botones `+` y `−` van **fuera** del `st.form`: dentro, Streamlit solo admite el de
+envío, y añadir una casa tiene que surtir efecto en el momento y no al predecir.
+
+El encabezado «Casa 1, Casa 2...» se repite en cada sección plegable. Sin él, al
+desplazarse se pierde de vista a qué vivienda corresponde cada columna.
+
+### 5.30 Un fallo parcial no tumba el lote, y uno de contrato sí
+
+Son dos cosas distintas y el API ya las distingue; la webapp respeta esa distinción:
+
+- **Una fila sin precio** (`SalePrice` nulo y un `motivo`) llega en un 200. El lote se
+  procesó. Esa casa se muestra marcada con su motivo **explicado** —`no_finita` no le
+  dice nada al negocio— y las demás se muestran normalmente. **El precio nulo no se
+  convierte en cero**: el API lo deja vacío a propósito para que nadie lo sume por
+  accidente, y rellenarlo aquí desharía esa precaución.
+- **Un 422** rechaza el lote entero: la validación del API es todo o nada. El aviso
+  dice **qué casa y qué campo**, porque el detalle del error trae `rows.1.GrLivArea`.
+
+Para que eso funcionara hubo que arreglar `_detalle`: devolvía el `mensaje` del API
+(«La entrada no cumple el contrato») y se comía el `detalle`, que es la única parte
+accionable. Ahora devuelve los dos.
+
+### 5.31 El error típico del modelo se muestra solo si es del modelo que corre
+
+El usuario pidió enseñar el error promedio junto a los resultados. **El API no lo
+expone**: ni `/version` ni `/ready` ni la respuesta del lote traen métricas. La cifra
+—RMSE de **20 042 USD** sobre 292 casas reservadas— está copiada de `ESTADO_PROYECTO.md`
+del repositorio de modelado.
+
+Una cifra de calidad obsoleta es peor que una lista de columnas obsoleta: **el negocio
+la va a citar**. Por eso `api.error_tipico_vigente` compara la versión del modelo que
+el API informa con la versión sobre la que se midió, y **si no coinciden no devuelve
+nada**; la vista dice entonces que no se muestra el error porque corresponde a otra
+versión. Mostrar 20 042 USD junto a la estimación de otro modelo sería una afirmación
+de calidad que nadie ha comprobado.
+
+### 5.32 La pestaña elige entre un modo y otro, no los apila
+
+`st.segmented_control` con «Una casa» y «Varias casas», y arranca en la primera. Los
+dos modos comparten `formulario.SECCIONES`, `construir_fila` y el cliente del API: lo
+único que cambia es el control de lo continuo y la forma de presentar el resultado.
+
 ---
 
 ## 6. Convenciones
@@ -566,15 +627,16 @@ Las mismas de los otros dos repositorios:
      `base = "light"` y la paleta de `graficos.py` está escogida para fondo blanco. Si
      alguna vez se ofrece tema oscuro, los colores hay que volver a tomarlos de la
      paleta de referencia para esa superficie, **no invertirlos**.
-2. **Predicción en lote.** La de una vivienda está hecha (§5.21 a §5.28). Falta la
-   de varias: el API tiene `POST /api/v1/predict_multiple_rows`, con un máximo de 500
-   filas. Antes de construirla hay que acordar de dónde salen esas filas: un CSV que
-   suba el usuario es lo obvio, pero `.streamlit/config.toml` limita la subida a 5 MB y
-   habría que decidir qué se hace con una fila que el API rechaza en medio del lote.
-   - **La lista de las 30 features es una copia** (§5.21). Si el repositorio de
-     modelado promueve un champion con otras, esta webapp no se entera. La salida
-     limpia sería que el API expusiera la firma del modelo en `/version`; está
-     anotado, no hecho.
+2. **Que el API exponga lo que ahora se copia.** Dos cosas viven duplicadas en esta
+   webapp porque el API no las publica, y las dos pueden quedar obsoletas en silencio:
+   - **La lista de las 30 features** (§5.21). Si el repositorio de modelado promueve un
+     champion ajustado con otras, esta webapp no se entera. La salida limpia es que
+     `/version` devuelva la firma del modelo.
+   - **El error típico del modelo** (§5.31). Esta sí tiene una red: se compara la
+     versión del modelo que informa el API con la versión sobre la que se midió, y si
+     no coinciden la cifra no se muestra. Pero es una red, no una solución.
+
+   Ambas desaparecerían con un cambio pequeño en `house_pricing_api`.
 3. **Pestaña de usuario.** Bloqueada de hecho: no hay autenticación en ninguna pieza del
    proyecto. Antes hay que decidir de dónde viene la identidad (`st.user` con el OIDC
    nativo de Streamlit, o el mismo proveedor que use el API cuando lo tenga).
@@ -626,6 +688,12 @@ Las mismas de los otros dos repositorios:
   contradicción** con los demás (§5.23).
 - **No hacer que las pruebas dependan del API levantado** (§5.25), igual que no
   dependen del CSV descargado.
+- **No importar un módulo de `webapp/vistas/` desde una prueba**: son scripts de
+  Streamlit y al importarlos se ejecutan. Lo que una prueba necesite va a un módulo
+  plano de `webapp/` (§5.29).
+- **No convertir en cero un precio nulo del lote** (§5.30). El API lo deja vacío para
+  que nadie lo sume por accidente.
+- **No mostrar el error típico del modelo sin comprobar la versión** (§5.31).
 - **No tocar la barra de herramientas de Streamlit** (el icono de recargar y el menú de
   arriba a la derecha). Se propuso ocultarla con `client.toolbarMode` y **el usuario
   dijo que no**: `config.toml` no lleva ninguna opción `[client]` a propósito.
@@ -665,7 +733,7 @@ Y para ver la app de verdad, que es lo que ninguna prueba sustituye:
 make servir           # http://localhost:8501
 ```
 
-Las 105 pruebas actuales cubren:
+Las 127 pruebas actuales cubren:
 
 - `test_datos.py` - la interpretación de los nulos, los cuatro filtros, el KPI de
   precio por pie cuadrado y las agregaciones de cada gráfica, incluida la exclusión de
@@ -679,8 +747,10 @@ Las 105 pruebas actuales cubren:
   del contrato, que el valor típico de lo que casi nadie tiene sea la ausencia, que los
   dos revestimientos no compartan ortografía, y las cuatro reglas de coherencia.
 - `test_api.py` - que cada forma de fallar dé una excepción distinta, que un 200 con un
-  cuerpo incompleto no pase por bueno, y que la fecha se convierta a la hora local sin
-  perder la etiqueta de zona. **Con la respuesta simulada: no tocan el API.**
+  cuerpo incompleto no pase por bueno, que la fecha se convierta a la hora local sin
+  perder la etiqueta de zona, que un precio nulo del lote **no** se convierta en cero,
+  que el rechazo identifique la casa y la columna, y que el error típico del modelo no
+  se muestre si corre otra versión. **Con la respuesta simulada: no tocan el API.**
 - `test_menu.py` - que `app.py` arranque **aunque falte el CSV** (quedarse sin datos no
   puede dejar sin menú), que haya una tarjeta por pestaña con el texto exacto que pidió
   el usuario, que el encabezado lleve el título y la institución en ese orden, que la
