@@ -139,3 +139,92 @@ def test_el_interruptor_de_atipicos_cambia_el_conteo() -> None:
     aplicacion.toggle[0].set_value(True).run()
     sin_las_dos = aplicacion.metric[0].value
     assert _a_numero(con_todas) - _a_numero(sin_las_dos) == 2
+
+
+# --- La pestaña de predicción -------------------------------------------------------
+#
+# Estas pruebas **no necesitan que el API esté levantado**, y ejercitan justamente eso:
+# que con el servicio caído la vista explique qué hacer en vez de romperse. El camino
+# feliz se cubre en `test_api.py` con la respuesta simulada.
+
+
+def _prediccion_contra(monkeypatch: pytest.MonkeyPatch, vivo: bool) -> AppTest:
+    """Ejecuta la vista de predicción fingiendo que el API está vivo o caído.
+
+    Args:
+        monkeypatch: El parcheador de pytest.
+        vivo: Si el API debe contestar su prueba de vida.
+
+    Returns:
+        La vista ya ejecutada.
+    """
+    import streamlit as st
+
+    from webapp import api
+
+    monkeypatch.setattr(api, "esta_disponible", lambda *_args, **_kwargs: vivo)
+    st.cache_data.clear()
+    return _ejecutar("prediccion")
+
+
+def test_prediccion_pide_las_treinta_variables(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Veinte listas y diez deslizadores: las 30 que el modelo usa, ni una más."""
+    aplicacion = _prediccion_contra(monkeypatch, vivo=True)
+    assert not aplicacion.exception, [error.value for error in aplicacion.exception]
+    assert len(aplicacion.selectbox) + len(aplicacion.slider) == 30
+    assert len(aplicacion.slider) == 10
+
+
+def test_prediccion_agrupa_los_campos_en_secciones_plegables(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Quien llena esto piensa en «cómo es la casa», no en qué columnas hay.
+
+    Son `st.expander`, que traen su propia flecha para plegarse, y arrancan **todas
+    abiertas**: plegar tiene que ser una decisión de quien llena el formulario, no una
+    sorpresa que le esconda campos cuya existencia no sospecha.
+    """
+    aplicacion = _prediccion_contra(monkeypatch, vivo=True)
+    secciones = [elemento.label for elemento in aplicacion.expander]
+    assert secciones == [
+        "Ubicación y tipo",
+        "Calidad",
+        "Áreas",
+        "Habitaciones",
+        "Garaje",
+        "Antigüedad",
+        "Exterior",
+        "Venta",
+    ]
+    assert all(elemento.proto.expanded for elemento in aplicacion.expander)
+
+
+def test_prediccion_tiene_un_unico_boton(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Solo «Predecir»: ni reset, ni limpiar, ni nada que el usuario no haya pedido.
+
+    La prueba fija el conteo y no solo la presencia, para que un botón añadido de paso
+    aparezca aquí en vez de en la pantalla de quien usa la aplicación.
+    """
+    aplicacion = _prediccion_contra(monkeypatch, vivo=True)
+    assert [boton.label for boton in aplicacion.get("form_submit_button")] == ["Predecir"]
+    assert len(aplicacion.button) == 1
+
+
+def test_sin_api_la_vista_explica_como_levantarlo(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """El mensaje tiene que ser accionable, no un «error de conexión» a secas."""
+    aplicacion = _prediccion_contra(monkeypatch, vivo=False)
+    assert not aplicacion.exception, [error.value for error in aplicacion.exception]
+    assert aplicacion.error
+    mensaje = aplicacion.error[0].value
+    assert "no responde" in mensaje
+    assert "make servir" in mensaje
+    assert "URL_API" in mensaje
+
+
+def test_sin_api_no_se_dibuja_el_formulario(monkeypatch: pytest.MonkeyPatch) -> None:
+    """No tiene sentido llenar treinta campos para descubrir después que no hay servicio."""
+    aplicacion = _prediccion_contra(monkeypatch, vivo=False)
+    assert not aplicacion.selectbox
+    assert not aplicacion.slider

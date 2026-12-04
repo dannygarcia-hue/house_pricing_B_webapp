@@ -23,3 +23,11 @@ ruff==0.17.6
 # capa de hover configurable por traza. `altair` 6.3.0 sigue instalado como
 # dependencia de streamlit, pero esta aplicación no lo importa.
 plotly==7.2.0
+
+# --- Cliente del API ---------------------------------------------------------------
+#
+# La pestaña de predicción habla con `house_pricing_api` por HTTP. `requests` ya
+# llegaba como dependencia de streamlit, pero `webapp/api.py` lo importa directamente,
+# así que se fija aquí. Se eligió sobre `httpx` porque no hace falta nada asíncrono:
+# una predicción es una petición y una respuesta.
+requests==2.34.2

@@ -4,7 +4,7 @@ Documento de continuidad. Lo escribe y lo mantiene el asistente para que una ses
 nueva pueda retomar el desarrollo sin reconstruir el razonamiento desde cero. Si una
 decisión de aquí se cambia, **se cambia también este archivo en el mismo paso**.
 
-Creado el 2026-12-03.
+Creado el 2026-12-03. Última revisión: 2026-12-04.
 
 ---
 
@@ -19,7 +19,7 @@ Tiene tres pestañas en un menú lateral:
 | Pestaña | Estado | Qué hace |
 |---|---|---|
 | **Dashboard** | **construido** | 4 KPIs, 4 filtros y 6 gráficas sobre las 1 460 viviendas |
-| **Predicción** | marcador | Pedirá predicciones al API `house_pricing_api` |
+| **Predicción** | **construida (una vivienda)** | Formulario de 30 variables contra `house_pricing_api`. El lote no está hecho |
 | **Usuario** | marcador | Mostrará la información general del usuario |
 
 **Solo el dashboard está en alcance ahora.** Las otras dos existen como marcadores
@@ -45,8 +45,9 @@ Dos dependencias externas que no se ven leyendo los archivos de aquí:
    **No está versionado en ningún repositorio**: se descarga de Kaggle (competencia
    *House Prices – Advanced Regression Techniques*). En una máquina limpia la app
    arranca pero el dashboard muestra un error explicando qué falta. Es deliberado.
-2. **`house_pricing_api`** en `http://localhost:8000`, para la pestaña de predicción
-   cuando se construya. Hoy no se llama a nada.
+2. **`house_pricing_api`** en `http://localhost:8000`. La pestaña de predicción lo
+   necesita levantado: lo comprueba al abrirse y, si no responde, explica cómo
+   levantarlo en vez de dejar llenar el formulario. Se configura con `URL_API`.
 
 A diferencia del repositorio del API, **esta webapp no importa el paquete
 `house_pricing` ni `mlflow`**. Es una decisión, no un olvido: ver §5.1.
@@ -66,6 +67,8 @@ house_pricing_B_webapp/
 │   ├── graficos.py             # las 6 figuras de Plotly y las 2 paletas
 │   ├── tema.py                 # qué tema tiene puesto el navegador
 │   ├── menu.py                 # el menú lateral en tarjetas
+│   ├── api.py                  # cliente HTTP de house_pricing_api
+│   ├── formulario.py           # las 30 variables que se preguntan y las 49 que no
 │   └── vistas/
 │       ├── dashboard.py        # pestaña 1 — la única con contenido
 │       ├── prediccion.py       # pestaña 2 — marcador
@@ -75,13 +78,15 @@ house_pricing_B_webapp/
 │   ├── test_datos.py           # nulos, filtros, KPIs y agregaciones
 │   ├── test_graficos.py        # qué codifica cada figura y qué no
 │   ├── test_menu.py            # el menú y la detección del tema
+│   ├── test_api.py             # el cliente y sus tres formas de fallar
+│   ├── test_formulario.py      # el contrato de 79 columnas y la coherencia
 │   └── test_vistas.py          # humo de las 3 vistas con streamlit.testing
 ├── .streamlit/config.toml      # temas claro y oscuro de Galileo, y el servidor
 ├── .env.ejemplo                # plantilla de configuración, sin credenciales
 ├── requirements.txt            # fuente de verdad de las dependencias
 ├── pyproject.toml              # ruff y pytest
 ├── Makefile                    # instalar / servir / probar / lint / verificar
-├── README.md                   # para quien use la app
+├── README.md                   # para quien use la app (al día: 2026-12-04)
 └── CLAUDE.md                   # este archivo, para quien la desarrolle
 ```
 
@@ -92,7 +97,9 @@ house_pricing_B_webapp/
 - Una **lectura o transformación de datos** → `webapp/datos.py`.
 - Un **hecho sobre las columnas de Ames** (qué significa un nulo, cómo se agrupan) →
   `webapp/columnas.py`.
-- El **cliente HTTP del API** → un módulo nuevo `webapp/api.py` cuando llegue la fase 2.
+- El **cliente HTTP del API** → `webapp/api.py`. Un **hecho sobre el formulario de
+  predicción** (qué se pregunta, qué leyenda lleva, qué se rellena solo) →
+  `webapp/formulario.py`.
 
 ---
 
@@ -110,12 +117,15 @@ O con los atajos: `make instalar`, `make servir`, `make verificar`, `make ayuda`
 porque esta app no necesita `mlflow` ni el paquete del modelado, y mezclarlos ataría el
 despliegue de la webapp al árbol de dependencias de MLflow.
 
-**Verificado el 2026-12-03:** `ruff` limpio, **67 pruebas pasando**, el servidor
+**Verificado el 2026-12-04:** `ruff` limpio, **105 pruebas pasando**, el servidor
 responde `ok` en `/_stcore/health` y el dashboard lee el CSV real: 1 460 viviendas,
 mediana de 163 000 USD, promedio de 180 921 USD, 120.1 USD por pie cuadrado de área
 habitable, 25 barrios y 55 meses de ventas de 2006 a julio de 2010.
 
 Las rutas responden: `/` y `/prediccion` dan HTTP 200 con el menú propio de §5.19.
+La predicción se ejercitó **contra el API real**: la vivienda por defecto del
+formulario da 163 760 USD (la mediana del dataset es 163 000), una de calidad 9 y
+2 500 pies cuadrados en NridgHt da 238 388, y la misma sin garaje baja a 142 290.
 
 **Lo que sigue sin verificar:** nada de lo visual **se ha mirado en un navegador**. El
 asistente intentó exportar las gráficas a imagen con `kaleido` para revisarlas y el
@@ -406,6 +416,118 @@ con el fondo.
 valor** (`#0e1117`): es lo que hace que la figura se funda con la página en vez de
 dibujar un rectángulo en medio. Si se cambia uno, se cambia el otro.
 
+### 5.21 El formulario pide 30 variables, no las 79 del contrato
+
+El API exige las **79 columnas crudas** en cada petición, pero el modelo usa 30: el
+pipeline (`validar_entrada`) descarta el resto antes de predecir. Pedirle al usuario
+las 79 sería pedirle 49 datos que no cambian el resultado.
+
+`webapp/formulario.py` guarda un valor típico para esas 49 y `construir_fila` arma la
+fila completa. **Lo rellenado no llega al modelo**: no se inventan datos que empujen la
+estimación, se rellena un formulario que el pipeline va a tirar.
+
+La lista de las 30 está **copiada** de `data/processed/features_seleccionadas.yaml` del
+repositorio de modelado. Es el mismo precio que se paga en §5.3 con las listas de
+nulos: esta webapp no importa `house_pricing`, y el API tampoco expone la firma del
+modelo (`/version` da nombre y alias, nada más). **Si se promueve un champion ajustado
+con otras features, hay que cambiar ese archivo a mano.**
+
+Los valores típicos se escriben en el módulo en vez de calcularse del CSV al vuelo, por
+el mismo motivo por el que el API escribe sus 79 columnas en vez de leerlas: la pestaña
+tiene que funcionar donde el CSV no esté descargado y dentro de un contenedor sin el
+repositorio vecino al lado.
+
+### 5.22 La moda cuenta la ausencia como una categoría más
+
+Calcular la moda sobre los valores no nulos daba una casa típica **con callejón,
+piscina, cerca, cobertizo y revestimiento decorativo**. En Ames 1 369 de 1 460 casas no
+tienen callejón y 1 453 no tienen piscina: la casa típica no tiene ninguna de las
+cinco. Contando la ausencia como categoría, esas cinco columnas valen `null`, que es lo
+que el API acepta y lo que el dato dice. Es la misma idea del §5.3, aplicada al relleno.
+
+### 5.23 Lo que no existe no tiene medidas
+
+Un formulario de controles independientes deja construir cosas imposibles: una casa sin
+garaje cuyo garaje se construyó en 1980. `formulario.coherencia` resuelve cuatro de
+esas contradicciones (garaje, chimenea, revestimiento, sótano).
+
+**No es cosmética.** `GarageYrBlt`, `GarageFinish`, `GarageCars`, `GarageArea`,
+`BsmtQual`, `BsmtFinSF1` y `FireplaceQu` están entre las 30 que el modelo sí usa, así
+que una contradicción ahí empuja la estimación hacia una combinación que no existe en
+el entrenamiento. La vista avisa al pie del formulario de que esos campos se mandan
+vacíos.
+
+`coherencia` **solo toca columnas que ya estaban** en la fila que recibe: una función
+que añadiera claves al corregir sería una trampa para quien la llamara con un
+subconjunto. Lo descubrió una prueba.
+
+### 5.24 Los dos revestimientos no comparten ortografía
+
+`Exterior1st` escribe `BrkComm`, `CemntBd` y `WdShing` donde `Exterior2nd` escribe
+`Brk Cmn`, `CmentBd` y `Wd Shng`. **Es como viene el dataset de Ames**, no un error de
+transcripción. Por eso hay dos listas de opciones y no una: mandar la ortografía de una
+columna en la otra produciría una categoría que el modelo nunca vio.
+
+Por lo mismo, los desplegables **solo ofrecen los niveles presentes en el
+entrenamiento**. Ofrecer uno que el modelo nunca vio deja la estimación en manos de una
+combinación que nadie ajustó.
+
+### 5.25 El cliente del API distingue tres formas de fallar
+
+`ApiNoDisponible`, `FilaRechazada` y `ApiFallo`. Se separan porque ante cada una el
+usuario puede hacer algo distinto: levantar el servicio, corregir el formulario, o
+nada. Un único «error de conexión» para las tres le obligaría a adivinar.
+
+La vista **comprueba que el API esté vivo al abrirse** y, si no lo está, explica cómo
+levantarlo y se detiene: no tiene sentido llenar treinta campos para descubrir al
+final que no hay servicio. Esa comprobación se memoriza 15 segundos, porque bloquea el
+dibujado de la página.
+
+`webapp/api.py` **no importa Streamlit**, igual que `graficos.py`: recibe una fila y
+devuelve una predicción o lanza. Así se ejercita contra el API real desde una terminal
+y se prueban los fallos sin levantar la interfaz. Las pruebas **no tocan el API de
+verdad**: una suite que dependiera de que esté levantado no distinguiría entre código
+roto y servicio apagado.
+
+### 5.26 La hora se convierte a la de quien mira, y se dice cuál es
+
+El API sella sus predicciones en UTC. Mostrar UTC a alguien en Guatemala le enseña una
+hora seis horas por delante de su reloj, en un recibo que sirve justamente para decir
+cuándo se pidió. Se convierte con `st.context.timezone_offset` (convenio de JavaScript:
+los minutos que hay que **sumar a la hora local para obtener UTC**, 360 en Guatemala) y
+**se etiqueta la zona**: una fecha sin zona es una fecha ambigua. Sin navegador detrás
+se muestra UTC, dicho.
+
+### 5.28 El formulario de predicción es compacto y plegable
+
+Treinta controles con el tamaño que Streamlit da por defecto hacen una página larguísima.
+Se reducen con CSS (etiquetas, cajas de los desplegables, cifras de los deslizadores y
+el botón), y cada sección va en un `st.expander`, que trae su propia flecha.
+
+El CSS va dentro de `.st-key-formulario_compacto`, la clase que Streamlit pone en el
+contenedor del elemento que lleva `key`: así **el resto de la aplicación conserva su
+tamaño normal** y nada de esto se escapa al dashboard.
+
+**Las secciones arrancan todas abiertas**, y el usuario lo confirmó explícitamente.
+Plegar tiene que ser una decisión de quien llena el formulario, no una sorpresa que le
+esconda campos cuya existencia no sospecha; y los treinta tienen valor por defecto, así
+que una sección plegada se enviaría sin que nadie la hubiera mirado.
+
+El formulario **tiene un solo botón**, el de predecir. Hay una prueba que fija el
+conteo, no solo la presencia, para que un botón añadido de paso aparezca ahí y no en la
+pantalla de quien usa la aplicación.
+
+### 5.27 El botón «Predecir» es verde, y el verde está medido
+
+El usuario pidió el botón verde, y verde es la convención para la acción principal de
+un formulario. **No es un color de la Universidad Galileo**, y es la única excepción a
+§5.11 en toda la aplicación.
+
+El tono concreto, `#1a7f37`, se eligió midiendo: da **5.08:1 con el texto blanco
+encima** (el mínimo para texto es 4.5:1) y 3.72:1 contra el fondo oscuro, así que se lee
+en los dos temas. Un verde más vivo, como el `#0aac23` que sería el primer impulso,
+deja el texto en 3.03:1 y falla.
+
 ---
 
 ## 6. Convenciones
@@ -444,11 +566,15 @@ Las mismas de los otros dos repositorios:
      `base = "light"` y la paleta de `graficos.py` está escogida para fondo blanco. Si
      alguna vez se ofrece tema oscuro, los colores hay que volver a tomarlos de la
      paleta de referencia para esa superficie, **no invertirlos**.
-2. **Pestaña de predicción.** El API ya tiene `POST /api/v1/predict_one_row` y
-   `POST /api/v1/predict_multiple_rows` (máximo 500 filas, contrato de 79 columnas
-   crudas). Falta decidir si el formulario pide las 79 columnas o solo las 30 que el
-   modelo usa rellenando el resto, si se admite CSV en lote, y qué se muestra ante un
-   503. Va en un módulo nuevo `webapp/api.py`, con `requests` o `httpx` fijado.
+2. **Predicción en lote.** La de una vivienda está hecha (§5.21 a §5.28). Falta la
+   de varias: el API tiene `POST /api/v1/predict_multiple_rows`, con un máximo de 500
+   filas. Antes de construirla hay que acordar de dónde salen esas filas: un CSV que
+   suba el usuario es lo obvio, pero `.streamlit/config.toml` limita la subida a 5 MB y
+   habría que decidir qué se hace con una fila que el API rechaza en medio del lote.
+   - **La lista de las 30 features es una copia** (§5.21). Si el repositorio de
+     modelado promueve un champion con otras, esta webapp no se entera. La salida
+     limpia sería que el API expusiera la firma del modelo en `/version`; está
+     anotado, no hecho.
 3. **Pestaña de usuario.** Bloqueada de hecho: no hay autenticación en ninguna pieza del
    proyecto. Antes hay que decidir de dónde viene la identidad (`st.user` con el OIDC
    nativo de Streamlit, o el mismo proveedor que use el API cuando lo tenga).
@@ -492,8 +618,17 @@ Las mismas de los otros dos repositorios:
   el fondo sobre el que se va a dibujar.
 - **No dibujar una gráfica sin pasarle el tema.** El valor por defecto es el claro, así
   que una llamada sin `tema=` produce un rectángulo blanco en una página oscura.
-- **No importar Streamlit en `webapp/graficos.py`** (§5.20). El tema entra como un
-  dato; si no, las figuras dejan de poder construirse fuera del servidor.
+- **No importar Streamlit en `webapp/graficos.py` ni en `webapp/api.py`** (§5.20,
+  §5.25). El tema y la fila entran como datos; si no, dejan de poder ejercitarse fuera
+  del servidor.
+- **No ofrecer en un desplegable un nivel que no esté en el entrenamiento** (§5.24).
+- **No añadir un control al formulario de predicción sin mirar si crea una
+  contradicción** con los demás (§5.23).
+- **No hacer que las pruebas dependan del API levantado** (§5.25), igual que no
+  dependen del CSV descargado.
+- **No tocar la barra de herramientas de Streamlit** (el icono de recargar y el menú de
+  arriba a la derecha). Se propuso ocultarla con `client.toolbarMode` y **el usuario
+  dijo que no**: `config.toml` no lleva ninguna opción `[client]` a propósito.
 - **No correlacionar un código numérico con el precio** (§5.13).
 - **No poner una cifra sobre cada marca** de una gráfica: para las cifras exactas están
   las tablas desplegables (§5.12).
@@ -530,7 +665,7 @@ Y para ver la app de verdad, que es lo que ninguna prueba sustituye:
 make servir           # http://localhost:8501
 ```
 
-Las 67 pruebas actuales cubren:
+Las 105 pruebas actuales cubren:
 
 - `test_datos.py` - la interpretación de los nulos, los cuatro filtros, el KPI de
   precio por pie cuadrado y las agregaciones de cada gráfica, incluida la exclusión de
@@ -540,6 +675,12 @@ Las 67 pruebas actuales cubren:
   las correlaciones vaya en la dirección y no en un color, que los tonos sean los del
   logotipo sin retocar, que las seis respeten el tema que se les pasa, que la rampa
   oscura no sea la clara invertida, y que la temporal **no** use doble eje.
+- `test_formulario.py` - que se pidan 30 variables, que la fila armada tenga las 79
+  del contrato, que el valor típico de lo que casi nadie tiene sea la ausencia, que los
+  dos revestimientos no compartan ortografía, y las cuatro reglas de coherencia.
+- `test_api.py` - que cada forma de fallar dé una excepción distinta, que un 200 con un
+  cuerpo incompleto no pase por bueno, y que la fecha se convierta a la hora local sin
+  perder la etiqueta de zona. **Con la respuesta simulada: no tocan el API.**
 - `test_menu.py` - que `app.py` arranque **aunque falte el CSV** (quedarse sin datos no
   puede dejar sin menú), que haya una tarjeta por pestaña con el texto exacto que pidió
   el usuario, que el encabezado lleve el título y la institución en ese orden, que la

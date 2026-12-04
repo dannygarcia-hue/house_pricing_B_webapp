@@ -1,13 +1,13 @@
 # house_pricing_B_webapp
 
-Webapp de **analítica de los datos de vivienda** para el equipo de negocio, hecha con
-Streamlit. Es la tercera pieza del proyecto `house_pricing`:
+Webapp de **analítica y predicción de precios de vivienda** para el equipo de negocio,
+hecha con Streamlit. Es la tercera pieza del proyecto `house_pricing`:
 
 | Repositorio | Qué es |
 |---|---|
 | `house_pricing` | Modelado: notebooks, paquete, MLflow, el modelo registrado |
 | `house_pricing_api` | FastAPI que sirve el modelo en línea |
-| **`house_pricing_B_webapp`** | **Esta webapp: analítica y, próximamente, predicciones** |
+| **`house_pricing_B_webapp`** | **Esta webapp: el dashboard y el formulario de predicción** |
 
 ---
 
@@ -15,18 +15,22 @@ Streamlit. Es la tercera pieza del proyecto `house_pricing`:
 
 | Pestaña | Estado |
 |---|---|
-| **Dashboard** | En desarrollo. Carga los datos, publica las cifras de encabezado y la calidad del dato. Los gráficos son el siguiente paso. |
-| **Predicción** | Marcador. Consumirá el API de predicciones. |
+| **Dashboard** | Construida. 4 indicadores, 4 filtros y 6 gráficas sobre las 1 460 viviendas de entrenamiento. |
+| **Predicción** | Construida, **para una vivienda**. Formulario de 30 variables contra el API. La predicción en lote está pendiente. |
 | **Usuario** | Marcador. Pendiente de que el proyecto tenga autenticación. |
 
 ---
 
 ## Puesta en marcha
 
-Requisito previo: el CSV de entrenamiento. **No viene con el repositorio** —no se
-versionan datos— y se espera en `../house_pricing/data/raw/train.csv`, que es donde lo
-deja el proyecto de modelado al descargarlo de Kaggle. Si está en otro sitio, se indica
-con `RUTA_CSV_ENTRENAMIENTO` en el archivo `.env`.
+Hay **dos requisitos externos**, y cada pestaña avisa por su cuenta si le falta el suyo:
+
+1. **El CSV de entrenamiento**, para el dashboard. No viene con el repositorio —no se
+   versionan datos— y se espera en `../house_pricing/data/raw/train.csv`, que es donde
+   lo deja el proyecto de modelado al descargarlo de Kaggle. Si está en otro sitio, se
+   indica con `RUTA_CSV_ENTRENAMIENTO` en el archivo `.env`.
+2. **El servicio `house_pricing_api` levantado**, para la pestaña de predicción. Se
+   espera en `http://localhost:8000`; se cambia con `URL_API`.
 
 ```bash
 # 1. Entorno propio de este repositorio
@@ -50,23 +54,74 @@ Queda en <http://localhost:8501>. O con los atajos del Makefile: `make instalar`
 
 ## Qué muestra el dashboard
 
-- **Cifras de encabezado:** viviendas, precio mediano, barrios y años de venta.
-- **Muestra de los datos:** las primeras 50 filas, ya legibles.
-- **Calidad del dato:** las columnas con valores que faltan **de verdad**, y si el hueco
-  estaba previsto.
-- **Interruptor de atípicos:** excluye las dos ventas parciales conocidas (viviendas 524
-  y 1299) para ver cuánto arrastran a los promedios.
+**Cuatro indicadores:** viviendas, precio mediano, precio promedio y precio por pie
+cuadrado.
 
-### Un detalle que cambia lo que se lee en los gráficos
+**Cuatro filtros** en una fila arriba —barrio, año de venta, calidad general y rango de
+precio—, que alcanzan a todo: los indicadores y las seis gráficas se dibujan siempre
+sobre la misma rebanada del dato.
 
-En este dataset **la mayoría de los valores vacíos no son datos perdidos**: un `PoolQC`
-sin valor significa que la casa no tiene piscina. La app los traduce a «No tiene» o a 0
-según corresponda, y deja vacíos únicamente los que de verdad faltan —por ejemplo
-`LotFrontage`—, que aparecen en la tabla de calidad del dato.
+**Seis gráficas**, cada una con la pregunta de negocio que responde escrita debajo del
+título:
 
-Dicho de otro modo: si la app dijera que al 99 % del dato de piscina le falta
-información, estaría mintiendo. Lo que ocurre es que el 99 % de las casas no tiene
-piscina.
+| Gráfica | Qué responde |
+|---|---|
+| Distribución del precio | ¿Cómo se reparten los precios? ¿Dónde está la vivienda típica? |
+| Precio por calidad | ¿Cuánto paga el mercado por la calidad de materiales y acabados? |
+| Precio contra área habitable | ¿Cuánto del precio explica el tamaño? |
+| Evolución temporal | ¿A qué precio y en qué volumen se vendió a lo largo del tiempo? |
+| Precio por barrio | ¿Cuánto vale la ubicación, y cuánto varía dentro de cada barrio? |
+| Qué se relaciona con el precio | ¿Qué variables lo mueven más? |
+
+Debajo de las gráficas agregadas hay un desplegable **«Ver los datos»** con la tabla
+que las alimenta: un valor al que solo se llega pasando el cursor por encima es un
+valor inaccesible.
+
+**Interruptor de atípicos:** excluye las dos ventas parciales conocidas (viviendas 524
+y 1299) para ver cuánto arrastran a los promedios.
+
+### Tres cosas que el dashboard dice en voz alta
+
+- **La mayoría de los valores vacíos no son datos perdidos.** Un `PoolQC` sin valor
+  significa que la casa no tiene piscina. La app los traduce a «No tiene» o a 0 según
+  corresponda, y deja vacíos únicamente los que de verdad faltan —por ejemplo
+  `LotFrontage`—, que aparecen en la tabla de calidad del dato. Si la app dijera que al
+  99 % del dato de piscina le falta información, estaría mintiendo: lo que ocurre es
+  que el 99 % de las casas no tiene piscina.
+- **El eje de calidad lleva el número de ventas de cada nivel.** Los niveles 1 y 2
+  tienen 2 y 3 viviendas: una caja dibujada sobre dos observaciones no describe un
+  mercado, y conviene verlo antes de sacar conclusiones.
+- **Los datos terminan en julio de 2010**, así que el último mes de la gráfica temporal
+  está incompleto. Va anotado en la propia gráfica, porque si no se lee como un
+  derrumbe del mercado que nunca ocurrió.
+
+---
+
+## Qué hace la pestaña de predicción
+
+Pide **30 variables** agrupadas en ocho secciones plegables, con listas desplegables
+para lo categórico (`5 · Promedio`, `Attchd · Adosado a la casa`) y deslizadores para
+lo continuo. Al pulsar **Predecir**, una ventana muestra el precio estimado, la fecha y
+hora de la consulta y el identificador con el que el API registra esa predicción.
+
+**Por qué 30 y no 79.** El contrato del API exige las 79 columnas crudas del dataset de
+Ames, pero el modelo usa 30: el pipeline descarta el resto antes de predecir. Las otras
+49 se completan con el valor típico del entrenamiento. Eso **no sesga la estimación**,
+porque esas columnas nunca llegan al modelo.
+
+**Si el servicio no está levantado**, la pestaña lo dice al abrirse y explica cómo
+levantarlo, en vez de dejar llenar treinta campos para fallar al final.
+
+---
+
+## Temas y colores
+
+La aplicación sigue el tema del navegador, **claro u oscuro**, y las gráficas ajustan
+su fondo, su rejilla y su texto al que esté activo. El selector de tema de Streamlit
+funciona.
+
+Los colores son los de la **Universidad Galileo**, extraídos del logotipo: el dorado
+`#a78d57` y el casi negro `#171819`.
 
 ---
 
@@ -78,8 +133,8 @@ hermanas. Ver `.env.ejemplo`.
 | Variable | Por defecto | Para qué |
 |---|---|---|
 | `RUTA_CSV_ENTRENAMIENTO` | `../house_pricing/data/raw/train.csv` | De dónde lee los datos el dashboard |
-| `URL_API` | `http://localhost:8000` | El servicio de predicciones (pestaña futura) |
-| `TITULO_APP` | `House Pricing · Analítica` | Título de la ventana y de la barra lateral |
+| `URL_API` | `http://localhost:8000` | El servicio de predicciones |
+| `TITULO_APP` | `House Pricing · Analítica` | Título de la ventana del navegador |
 
 ---
 
@@ -91,11 +146,16 @@ make probar        # solo las pruebas
 make format        # aplica formato y correcciones automáticas
 ```
 
-Las pruebas que necesitan el CSV real se saltan solas si no está descargado: una suite
-que falle por datos ausentes no distingue entre código roto y entorno incompleto.
+Las pruebas **no dependen de los servicios externos**: las que necesitan el CSV real se
+saltan solas si no está descargado, y las del cliente del API usan una respuesta
+simulada. Una suite que falle por datos ausentes o por un servicio apagado no distingue
+entre código roto y entorno incompleto.
+
+Lo que ninguna prueba sustituye es **mirar la aplicación en el navegador**: `AppTest`
+confirma que nada lanza una excepción, no que una gráfica se lea bien.
 
 **Para continuar el desarrollo, leer `CLAUDE.md`**: ahí están las decisiones tomadas,
-lo que falta y lo que no hay que hacer.
+por qué se tomaron, lo que falta y lo que no hay que hacer.
 
 ---
 
